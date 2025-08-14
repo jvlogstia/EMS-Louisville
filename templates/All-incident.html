@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Emergency Command Center | RexusOps360™</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+  
+  <style>
+    :root {
+      --color-alert-critical: #ff2e4d;
+      --color-alert-high: #ff6b35;
+      --color-alert-medium: #ffb347;
+      --color-alert-low: #77dd77;
+      --color-alert-resolved: #4ecdc4;
+    }
+    
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #f8fafc;
+    }
+    
+    .dashboard-card {
+      background: white;
+      box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.02), 0 2px 4px -1px rgba(0, 0, 0, 0.03);
+    }
+    
+    .alert-critical { border-color: var(--color-alert-critical); }
+    .alert-high { border-color: var(--color-alert-high); }
+    .alert-medium { border-color: var(--color-alert-medium); }
+    .alert-low { border-color: var(--color-alert-low); }
+    .alert-resolved { border-color: var(--color-alert-resolved); }
+    
+    .emergency-selector {
+      background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%236b7280' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3e%3c/svg%3e");
+      background-position: right 0.5rem center;
+      background-repeat: no-repeat;
+      background-size: 1.5em 1.5em;
+    }
+
+    .time-filter-btn { 
+      padding: 0.25rem 0.75rem; 
+      border-radius: 0.375rem; 
+      font-size: .875rem; 
+      border: 1px solid #D1D5DB; 
+      background: #fff; 
+    }
+    .time-filter-btn.active { 
+      background: #DC2626; 
+      color: #fff; 
+      border-color: #DC2626; 
+      font-weight: 500;
+    }
+    
+    .severity-indicator {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      display: inline-block;
+      margin-right: 6px;
+    }
+    
+    .severity-1 { background-color: var(--color-alert-low); }
+    .severity-2 { background-color: var(--color-alert-medium); }
+    .severity-3 { background-color: var(--color-alert-medium); }
+    .severity-4 { background-color: var(--color-alert-high); }
+    .severity-5 { background-color: var(--color-alert-critical); }
+    
+    .command-header {
+      background: linear-gradient(135deg, #8E0E00 0%, #1F1C18 100%);
+    }
+    
+    .map-container {
+      height: 500px;
+      border-radius: 0.75rem;
+      overflow: hidden;
+    }
+    
+    .status-badge {
+      padding: 0.25rem 0.5rem;
+      border-radius: 9999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    
+    .badge-reported { background-color: #e5e7eb; color: #374151; }
+    .badge-assigned { background-color: #dbeafe; color: #1e40af; }
+    .badge-in-progress { background-color: #fef3c7; color: #92400e; }
+    .badge-resolved { background-color: #d1fae5; color: #065f46; }
+    
+    .command-title {
+      font-family: 'Space Grotesk', sans-serif;
+      font-weight: 700;
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-gray-50">
+  <!-- Command Header -->
+  <header class="command-header text-white shadow-lg sticky top-0 z-50">
+    <div class="max-w-7xl mx-auto px-4 py-4">
+      <div class="flex flex-col md:flex-row justify-between items-center">
+        <div class="flex items-center space-x-4 mb-4 md:mb-0">
+          <div class="flex items-center">
+            <i class="fas fa-broadcast-tower text-2xl relative text-white mr-3"></i>
+            <div>
+              <h1 class="command-title text-2xl">Emergency Command Center</h1>
+              <p class="text-xs opacity-80">RexusOps360™ Crisis Management System</p>
+            </div>
+          </div>
+        </div>
+        
+        <div class="flex flex-col md:flex-row items-center space-y-3 md:space-y-0 md:space-x-6 w-full md:w-auto">
+          <div class="relative w-full md:w-64">
+            <select id="emergencyTypeFilter" class="emergency-selector appearance-none bg-white bg-opacity-10 border border-white border-opacity-30 rounded-lg pl-3 pr-8 py-2 text-white focus:outline-none focus:ring-2 focus:ring-white focus:ring-opacity-50 w-full">
+              <option value="">All Emergency Types</option>
+              <optgroup label="Weather Events">
+                <option value="Tornado">Tornado</option>
+                <option value="Severe Thunderstorm">Severe Thunderstorm</option>
+                <option value="Flash Flood Warning">Flash Flood</option>
+              </optgroup>
+              <optgroup label="Public Safety">
+                <option value="Major Traffic Accident">Major Traffic Accident</option>
+                <option value="Building Collapse">Building Collapse</option>
+                <option value="Gas Leak">Gas Leak</option>
+              </optgroup>
+              <optgroup label="Infrastructure">
+                <option value="Power Outage">Power Outage</option>
+                <option value="Water Main Break">Water Main Break</option>
+              </optgroup>
+              <optgroup label="Other">
+                <option value="Medical">Medical Emergency</option>
+                <option value="Fire/Wildfire">Fire/Wildfire</option>
+                <option value="Other">Other</option>
+              </optgroup>
+            </select>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 py-6 space-y-6">
+    <!-- Incident Map -->
+    <div class="dashboard-card p-5 rounded-xl">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="text-lg font-semibold text-gray-800 flex items-center">
+          <i class="fas fa-map-marked-alt text-red-500 mr-2"></i> Incident Map
+        </h2>
+        <div class="flex items-center space-x-2">
+          <button class="time-filter-btn active" data-filter="live">Live</button>
+          <button class="time-filter-btn" data-filter="24h">24h</button>
+          <button class="time-filter-btn" data-filter="week">Week</button>
+        </div>
+      </div>
+      <div class="map-container" id="incidentMap"></div>
+      <div class="mt-3 flex flex-wrap gap-2">
+        <div class="flex items-center text-xs">
+          <span class="severity-indicator severity-5 mr-1"></span> Critical
+        </div>
+        <div class="flex items-center text-xs">
+          <span class="severity-indicator severity-4 mr-1"></span> High
+        </div>
+        <div class="flex items-center text-xs">
+          <span class="severity-indicator severity-3 mr-1"></span> Medium
+        </div>
+        <div class="flex items-center text-xs">
+          <span class="severity-indicator severity-2 mr-1"></span> Low
+        </div>
+        <div class="flex items-center text-xs">
+          <span class="severity-indicator severity-1 mr-1"></span> Resolved
+        </div>
+      </div>
+    </div>
+    
+    <!-- Incident Reports -->
+    <div class="dashboard-card bg-white rounded-xl shadow-sm overflow-hidden">
+      <div class="px-6 py-4 border-b border-gray-200 flex flex-col md:flex-row justify-between items-start md:items-center space-y-3 md:space-y-0">
+        <div>
+          <h2 class="text-lg font-semibold text-gray-800 flex items-center">
+            <i class="fas fa-list-check text-red-500 mr-2"></i> Incident Reports
+          </h2>
+          <p class="text-xs text-gray-500 mt-1">All reported incidents</p>
+        </div>
+        <div class="flex flex-col md:flex-row space-y-2 md:space-y-0 md:space-x-4 w-full md:w-auto">
+          <div class="relative w-full md:w-48">
+            <select id="severityFilter" class="emergency-selector appearance-none w-full bg-gray-100 border border-gray-300 rounded-lg pl-3 pr-8 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-500">
+              <option value="">All Severities</option>
+              <option value="5">Critical (5)</option>
+              <option value="4">High (4)</option>
+              <option value="3">Medium (3)</option>
+              <option value="2">Low (2)</option>
+              <option value="1">Resolved (1)</option>
+            </select>
+          </div>
+          <div class="relative w-full md:w-48">
+            <select id="statusFilter" class="emergency-selector appearance-none w-full bg-gray-100 border border-gray-300 rounded-lg pl-3 pr-8 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-500">
+              <option value="">All Statuses</option>
+              <option value="Reported">Reported</option>
+              <option value="Assigned">Assigned</option>
+              <option value="In Progress">In Progress</option>
+              <option value="Resolved">Resolved</option>
+            </select>
+          </div>
+          <button id="refreshBtn" class="w-full md:w-auto px-4 py-2 bg-red-600 text-white rounded-lg text-sm font-medium hover:bg-red-700 transition flex items-center justify-center">
+            <i class="fas fa-sync-alt mr-2"></i> Refresh
+          </button>
+        </div>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="min-w-full divide-y divide-gray-200">
+          <thead class="bg-red-50">
+            <tr>
+              <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-red-700 uppercase tracking-wider">Incident</th>
+              <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-red-700 uppercase tracking-wider">Location</th>
+              <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-red-700 uppercase tracking-wider">Priority</th>
+              <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-red-700 uppercase tracking-wider">Reported</th>
+              <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-red-700 uppercase tracking-wider">Status</th>
+            </tr>
+          </thead>
+          <tbody id="emergencyTableBody" class="bg-white divide-y divide-gray-200">
+            <!-- Data will be inserted here -->
+          </tbody>
+        </table>
+      </div>
+      <div class="px-6 py-4 border-t border-gray-200 flex items-center justify-between bg-gray-50">
+        <div class="text-sm text-gray-500">
+          Showing <span class="font-medium" id="showingCount">0</span> of <span class="font-medium" id="totalCount">0</span> incidents
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    // Configuration
+    const CONFIG = {
+      STORAGE_KEY: 'louisvilleIncidents',
+      RESPONSE_TEAMS: [
+        'EMS Alpha', 'Fire Bravo', 'PD Charlie', 'SWAT Delta', 
+        'Hazmat Echo', 'Search & Rescue', 'Utility Response'
+      ],
+      STATUS_FLOW: ['Reported', 'Assigned', 'In Progress', 'Resolved'],
+      TYPE_METRICS: {
+        'Tornado': { avgResponse: 8, avgResolve: 45 },
+        'Severe Thunderstorm': { avgResponse: 12, avgResolve: 30 },
+        'Flash Flood Warning': { avgResponse: 15, avgResolve: 90 },
+        'Power Outage': { avgResponse: 30, avgResolve: 240 },
+        'Medical': { avgResponse: 5, avgResolve: 25 },
+        'Fire/Wildfire': { avgResponse: 7, avgResolve: 120 },
+        'Other': { avgResponse: 10, avgResolve: 60 }
+      }
+    };
+
+    // Initialize map
+    let incidentMap;
+    function initMap() {
+      incidentMap = L.map('incidentMap').setView([38.2527, -85.7585], 11); // Louisville coordinates
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+      }).addTo(incidentMap);
+    }
+
+    // Update map with incidents
+    function updateMap(incidents) {
+      if (!incidentMap) return;
+      
+      // Clear existing markers
+      incidentMap.eachLayer(layer => {
+        if (layer instanceof L.Marker) {
+          incidentMap.removeLayer(layer);
+        }
+      });
+      
+      // Add new markers
+      incidents.forEach(incident => {
+        // Simulate geocoding with random nearby coordinates
+        const baseLat = 38.2527 + (Math.random() * 0.1 - 0.05);
+        const baseLng = -85.7585 + (Math.random() * 0.1 - 0.05);
+        
+        const markerColor = getSeverityColor(incident.severity);
+        const markerIcon = L.divIcon({
+          className: 'map-marker',
+          html: `<div style="background-color: ${markerColor}; width: 16px; height: 16px; border-radius: 50%; border: 2px solid white; box-shadow: 0 0 5px rgba(0,0,0,0.3);"></div>`,
+          iconSize: [20, 20],
+          iconAnchor: [10, 10]
+        });
+        
+        const marker = L.marker([baseLat, baseLng], { icon: markerIcon }).addTo(incidentMap);
+        marker.bindPopup(`
+          <div class="text-sm font-medium">${incident.type}</div>
+          <div class="text-xs text-gray-600">${incident.location}</div>
+          <div class="mt-1 flex items-center">
+            <span class="status-badge ${getStatusBadgeClass(incident.status)}">${incident.status}</span>
+            <span class="severity-indicator severity-${incident.severity} ml-2"></span>
+          </div>
+          <div class="text-xs text-gray-500 mt-1">${formatDateTime(incident.reportedAt)}</div>
+        `);
+      });
+    }
+
+    function getSeverityColor(severity) {
+      const colors = {
+        1: '#4ecdc4', // Resolved
+        2: '#77dd77', // Low
+        3: '#ffb347', // Medium
+        4: '#ff6b35', // High
+        5: '#ff2e4d'  // Critical
+      };
+      return colors[severity] || '#777';
+    }
+
+    function getStatusBadgeClass(status) {
+      switch (status) {
+        case 'Reported': return 'badge-reported';
+        case 'Assigned': return 'badge-assigned';
+        case 'In Progress': return 'badge-in-progress';
+        case 'Resolved': return 'badge-resolved';
+        default: return 'badge-reported';
+      }
+    }
+
+    // Data management functions
+    function readIncidents() {
+      try {
+        const unifiedRaw = localStorage.getItem(CONFIG.STORAGE_KEY);
+        if (unifiedRaw) return JSON.parse(unifiedRaw);
+        return [];
+      } catch {
+        return [];
+      }
+    }
+
+    function normalizeIncident(i) {
+      const rawSeverity = Number(i.severity || i.priority || 3);
+      const sev10 = Math.max(1, Math.min(10, Number.isFinite(rawSeverity) ? rawSeverity : 3));
+      const sev5 = sev10 <= 2 ? 1 : sev10 <= 4 ? 2 : sev10 <= 6 ? 3 : sev10 <= 8 ? 4 : 5;
+
+      const reportedAt = i.reported_at || i.reportedAt || i.timestamp || i.created_at || i.createdAt || new Date().toISOString();
+      const resolvedAt = i.resolved_at || i.resolvedAt || null;
+
+      const status = i.status || i.state || (i.resolved ? 'Resolved' : (i.adminReply ? 'Assigned' : 'Reported'));
+      const responseTeam = i.response_team || i.responseTeam || i.assignedTeam || 
+                         (i.adminReply ? 'Assigned' : CONFIG.RESPONSE_TEAMS[Math.floor(Math.random() * CONFIG.RESPONSE_TEAMS.length)]);
+
+      return {
+        id: i.id || i._id || `inc-${Math.floor(1000 + Math.random() * 9000)}`,
+        type: i.type || i.category || 'Other',
+        subtype: i.subtype || i.subCategory || null,
+        location: i.address || i.location || i.neighborhood || 'Unknown',
+        zone: i.zone || i.area || null,
+        severity: sev5,
+        reportedAt,
+        resolvedAt,
+        status,
+        responseTeam,
+        _raw: i
+      };
+    }
+
+    function updateTable(data) {
+      const tbody = document.getElementById('emergencyTableBody');
+      tbody.innerHTML = '';
+
+      document.getElementById('totalCount').textContent = data.length;
+      document.getElementById('showingCount').textContent = data.length;
+      
+      // Populate table
+      data.forEach(emergency => {
+        const row = document.createElement('tr');
+        row.className = 'hover:bg-red-50';
+        
+        // Calculate time since reported
+        const reportedDate = new Date(emergency.reportedAt);
+        const now = new Date();
+        const hoursSinceReported = Math.floor((now - reportedDate) / (1000 * 60 * 60));
+        const minsSinceReported = Math.floor((now - reportedDate) / (1000 * 60)) % 60;
+        const timeSinceReported = hoursSinceReported > 0 ? 
+          `${hoursSinceReported}h ${minsSinceReported}m` : 
+          `${minsSinceReported}m`;
+        
+        row.innerHTML = `
+          <td class="px-6 py-4 whitespace-nowrap">
+            <div class="flex items-center">
+              <span class="text-lg mr-2">${getEmergencyIcon(emergency.type)}</span>
+              <div>
+                <div class="text-sm font-medium text-gray-900">${emergency.type}</div>
+                <div class="text-xs text-gray-500">${emergency.subtype || 'N/A'}</div>
+              </div>
+            </div>
+          </td>
+          <td class="px-6 py-4 whitespace-nowrap">
+            <div class="text-sm text-gray-900">${emergency.location}</div>
+            <div class="text-xs text-gray-500">${emergency.zone || 'N/A'}</div>
+          </td>
+          <td class="px-6 py-4 whitespace-nowrap">
+            <div class="flex items-center">
+              <span class="severity-indicator severity-${emergency.severity}"></span>
+              <span class="text-sm ${getSeverityTextColor(emergency.severity)}">
+                ${getSeverityLabel(emergency.severity)}
+              </span>
+            </div>
+          </td>
+          <td class="px-6 py-4 whitespace-nowrap">
+            <div class="text-xs text-gray-900">${formatDateTime(emergency.reportedAt)}</div>
+            <div class="text-xs text-gray-500">${timeSinceReported} ago</div>
+          </td>
+          <td class="px-6 py-4 whitespace-nowrap">
+            <span class="status-badge ${getStatusBadgeClass(emergency.status)}">
+              ${emergency.status}
+            </span>
+          </td>
+        `;
+        tbody.appendChild(row);
+      });
+    }
+
+    function getEmergencyIcon(type) {
+      const iconMap = {
+        'Tornado': '🌪️',
+        'Severe Thunderstorm': '⛈️',
+        'Flash Flood Warning': '🌊',
+        'Major Traffic Accident': '🚗',
+        'Fire/Wildfire': '🔥',
+        'Medical': '🚑',
+        'Power Outage': '💡',
+        'Gas Leak': '⚠️',
+        'Other': '❓'
+      };
+      return iconMap[type] || '⚠️';
+    }
+
+    function getSeverityLabel(severity) {
+      const labels = { 
+        1: 'Resolved', 
+        2: 'Low', 
+        3: 'Medium', 
+        4: 'High', 
+        5: 'Critical' 
+      };
+      return labels[severity] || 'Unknown';
+    }
+    
+    function getSeverityTextColor(severity) {
+      const colors = { 
+        1: 'text-green-600', 
+        2: 'text-lime-600', 
+        3: 'text-yellow-600', 
+        4: 'text-orange-600', 
+        5: 'text-red-600' 
+      };
+      return colors[severity] || 'text-gray-600';
+    }
+    
+    function formatDateTime(str) {
+      try {
+        const d = new Date(str);
+        if (isNaN(d.getTime())) return '—';
+        return d.toLocaleString('en-US', {
+          month: 'short',
+          day: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit'
+        });
+      } catch { return '—'; }
+    }
+
+    // Data filtering
+    let currentData = [];
+    let currentTypeFilter = '';
+    let currentSeverityFilter = '';
+    let currentStatusFilter = '';
+    let currentTimeFilter = 'week';
+
+    function filterData(data) {
+      let filtered = [...data];
+      if (currentTypeFilter) filtered = filtered.filter(e => e.type === currentTypeFilter);
+      if (currentSeverityFilter) filtered = filtered.filter(e => String(e.severity) === String(currentSeverityFilter));
+      if (currentStatusFilter) filtered = filtered.filter(e => e.status === currentStatusFilter);
+      return filtered;
+    }
+
+    // Data fetching and initialization
+    async function fetchEmergencyData() {
+      try {
+        const raw = readIncidents();
+        currentData = raw.map(normalizeIncident);
+        updateDisplay();
+      } catch (err) {
+        console.error('Error fetching emergency data:', err);
+      }
+    }
+
+    function updateDisplay() {
+      const filteredData = filterData(currentData);
+      updateTable(filteredData);
+      updateMap(filteredData);
+    }
+
+    // Initialize page
+    document.addEventListener('DOMContentLoaded', () => {
+      initMap();
+      fetchEmergencyData();
+      
+      // Set up auto-refresh every 30 seconds
+      setInterval(fetchEmergencyData, 30000);
+      
+      // Set up event listeners for filters
+      document.getElementById('emergencyTypeFilter').addEventListener('change', function() {
+        currentTypeFilter = this.value;
+        updateDisplay();
+      });
+      
+      document.getElementById('severityFilter').addEventListener('change', function() {
+        currentSeverityFilter = this.value;
+        updateDisplay();
+      });
+      
+      document.getElementById('statusFilter').addEventListener('change', function() {
+        currentStatusFilter = this.value;
+        updateDisplay();
+      });
+      
+      document.querySelectorAll('.time-filter-btn').forEach(btn => {
+        btn.addEventListener('click', function() {
+          document.querySelectorAll('.time-filter-btn').forEach(b => b.classList.remove('active'));
+          this.classList.add('active');
+          currentTimeFilter = this.dataset.filter;
+          updateDisplay();
+        });
+      });
+      
+      document.getElementById('refreshBtn').addEventListener('click', fetchEmergencyData);
+    });
+  </script>
+</body>
+</html>
